@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import '../api.dart';
 import '../html_render.dart';
+import '../mail_store.dart';
 import '../models.dart';
 import '../ui/theme.dart';
 
@@ -60,9 +61,11 @@ class _MailDetailScreenState extends State<MailDetailScreen> {
     // （网页端也是这个策略，避免"已读仍显示未读"）
     if (widget.autoMarkRead && _mail.isUnread && _mail.type == 0) {
       _mail = _mail.copyWith(unread: 1);
+      mailStore.markRead(_mail.emailId); // 同步所有 tab
       api.markRead([_mail.emailId]).catchError((e) {
         if (mounted) {
           setState(() => _mail = _mail.copyWith(unread: 0));
+          mailStore.markUnread(_mail.emailId);
           _snack(e is ApiException ? '标记已读失败：${e.message}' : '标记已读失败');
         }
       });
@@ -89,7 +92,9 @@ class _MailDetailScreenState extends State<MailDetailScreen> {
 
   Future<void> _toggleStar() async {
     final nowStar = _mail.isStar != 1;
-    setState(() => _mail = _mail.copyWith(isStar: nowStar ? 1 : 0));
+    final updated = _mail.copyWith(isStar: nowStar ? 1 : 0);
+    setState(() => _mail = updated);
+    mailStore.setStar(updated, nowStar);
     try {
       if (nowStar) {
         await api.starAdd(_mail.emailId);
@@ -98,7 +103,9 @@ class _MailDetailScreenState extends State<MailDetailScreen> {
       }
     } catch (e) {
       if (mounted) {
-        setState(() => _mail = _mail.copyWith(isStar: nowStar ? 0 : 1));
+        final rolledBack = _mail.copyWith(isStar: nowStar ? 0 : 1);
+        setState(() => _mail = rolledBack);
+        mailStore.setStar(rolledBack, !nowStar);
         _snack(e is ApiException ? e.message : '操作失败');
       }
     }
@@ -123,6 +130,7 @@ class _MailDetailScreenState extends State<MailDetailScreen> {
     if (ok != true) return;
     try {
       await api.deleteEmails([_mail.emailId]);
+      mailStore.remove(_mail.emailId); // 同步所有 tab
       if (mounted) Navigator.pop(context, null); // null = 已删除
     } catch (e) {
       _snack(e is ApiException ? e.message : '删除失败');

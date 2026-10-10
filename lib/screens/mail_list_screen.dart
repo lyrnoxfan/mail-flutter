@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../api.dart';
+import '../mail_store.dart';
 import '../models.dart';
 import '../session.dart';
 import '../ui/theme.dart';
@@ -12,10 +13,10 @@ class MailListScreen extends StatefulWidget {
   const MailListScreen({super.key, required this.mode});
 
   @override
-  State<MailListScreen> createState() => _MailListScreenState();
+  State<MailListScreen> createState() => MailListScreenState();
 }
 
-class _MailListScreenState extends State<MailListScreen>
+class MailListScreenState extends State<MailListScreen>
     with AutomaticKeepAliveClientMixin {
   @override
   bool get wantKeepAlive => true;
@@ -27,6 +28,10 @@ class _MailListScreenState extends State<MailListScreen>
   String? _error;
   int _cursor = 0; // emailId 游标（倒序）
   int? _accountKey; // 账号变化时刷新
+  int _storeSeq = 0; // 已消费的 store 事件序号
+
+  /// 供外部（回到前台刷新）调用
+  Future<void> refresh() => _refresh();
 
   @override
   void initState() {
@@ -37,6 +42,8 @@ class _MailListScreenState extends State<MailListScreen>
       }
     });
     session.addListener(_onSession);
+    mailStore.addListener(_onStore);
+    _storeSeq = mailStore.seq;
     _accountKey = session.currentAccount?.accountId;
     _refresh();
   }
@@ -44,8 +51,63 @@ class _MailListScreenState extends State<MailListScreen>
   @override
   void dispose() {
     session.removeListener(_onSession);
+    mailStore.removeListener(_onStore);
     _scroll.dispose();
     super.dispose();
+  }
+
+  /// 消费共享事件：别的 tab 标已读/标星/删除，这里同步更新
+  void _onStore() {
+    final evs = mailStore.eventsAfter(_storeSeq);
+    if (evs.isEmpty) return;
+    _storeSeq = evs.last.seq;
+    var changed = false;
+    for (final e in evs) {
+      switch (e.type) {
+        case 'read':
+        case 'unread':
+          final i = _items.indexWhere((m) => m.emailId == e.emailId);
+          if (i >= 0) {
+            _items[i] =
+                _items[i].copyWith(unread: e.type == 'read' ? 1 : 0);
+            changed = true;
+          }
+          break;
+        case 'star':
+          final star = e.isStar == 1;
+          final i = _items.indexWhere((m) => m.emailId == e.emailId);
+          if (widget.mode == 'star') {
+            if (!star && i >= 0) {
+              _items.removeAt(i);
+              changed = true;
+            } else if (star && i < 0 && e.item != null) {
+              final item = e.item!.copyWith(isStar: 1);
+              final pos =
+                  _items.indexWhere((m) => m.emailId < item.emailId);
+              if (pos < 0) {
+                _items.add(item);
+              } else {
+                _items.insert(pos, item);
+              }
+              changed = true;
+            } else if (i >= 0) {
+              _items[i] = _items[i].copyWith(isStar: 1);
+              changed = true;
+            }
+          } else if (i >= 0) {
+            _items[i] =
+                _items[i].copyWith(isStar: star ? 1 : 0);
+            changed = true;
+          }
+          break;
+        case 'delete':
+          final n = _items.length;
+          _items.removeWhere((m) => m.emailId == e.emailId);
+          if (_items.length != n) changed = true;
+          break;
+      }
+    }
+    if (changed && mounted) setState(() {});
   }
 
   void _onSession() {
@@ -113,7 +175,11 @@ class _MailListScreenState extends State<MailListScreen>
           _noMore = true;
         } else {
           _cursor = got.last.emailId;
-          _items.addAll(got);
+          // 去重：store 事件可能已乐观插入（如星标页），避免重复
+          final existing = _items.map((e) => e.emailId).toSet();
+          for (final m in got) {
+            if (!existing.contains(m.emailId)) _items.add(m);
+          }
           if (got.length < 20) _noMore = true;
         }
         _loading = false;
@@ -138,19 +204,18 @@ class _MailListScreenState extends State<MailListScreen>
 
   Future<void> _toggleStar(EmailItem m) async {
     final nowStar = m.isStar != 1;
-    _replaceItem(m.copyWith(isStar: nowStar ? 1 : 0)); // 乐观更新
+    final updated = m.copyWith(isStar: nowStar ? 1 : 0);
+    _replaceItem(updated); // 乐观更新
+    mailStore.setStar(updated, nowStar); // 同步其他 tab
     try {
       if (nowStar) {
         await api.starAdd(m.emailId);
       } else {
         await api.starCancel(m.emailId);
       }
-      if (widget.mode == 'star' && !nowStar && mounted) {
-        // 星标页取消星标后直接移除
-        setState(() => _items.removeWhere((e) => e.emailId == m.emailId));
-      }
     } catch (e) {
       _replaceItem(m); // 失败回滚
+      mailStore.setStar(m, !nowStar);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(content: Text(e is ApiException ? e.message : '操作失败')));
@@ -177,6 +242,7 @@ class _MailListScreenState extends State<MailListScreen>
     if (ok != true) return;
     try {
       await api.deleteEmails([m.emailId]);
+      mailStore.remove(m.emailId); // 同步其他 tab
       if (mounted) setState(() => _items.removeWhere((e) => e.emailId == m.emailId));
     } catch (e) {
       if (mounted) {

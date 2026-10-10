@@ -15,6 +15,13 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   int _tab = 0;
+  DateTime? _pausedAt;
+  late final AppLifecycleListener _lifecycle;
+
+  late final List<GlobalKey<MailListScreenState>> _listKeys = List.generate(
+    4,
+    (_) => GlobalKey<MailListScreenState>(),
+  );
 
   static const _titles = ['收件箱', '发件箱', '星标', '全部邮件', '我的'];
   static const _icons = [
@@ -24,6 +31,30 @@ class _HomeScreenState extends State<HomeScreen> {
     Icons.all_inbox_rounded,
     Icons.person_rounded,
   ];
+
+  @override
+  void initState() {
+    super.initState();
+    // 回到前台且离开超过 60 秒时刷新当前 tab（同步网页端等其他客户端的状态变更）
+    _lifecycle = AppLifecycleListener(
+      onPause: () => _pausedAt = DateTime.now(),
+      onResume: () {
+        final paused = _pausedAt;
+        _pausedAt = null;
+        if (paused != null &&
+            DateTime.now().difference(paused).inSeconds > 60 &&
+            _tab < 4) {
+          _listKeys[_tab].currentState?.refresh();
+        }
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -108,12 +139,12 @@ class _HomeScreenState extends State<HomeScreen> {
               children: [
                 IndexedStack(
                   index: _tab,
-                  children: const [
-                    MailListScreen(mode: 'inbox'),
-                    MailListScreen(mode: 'sent'),
-                    MailListScreen(mode: 'star'),
-                    MailListScreen(mode: 'all'),
-                    MeScreen(),
+                  children: [
+                    MailListScreen(key: _listKeys[0], mode: 'inbox'),
+                    MailListScreen(key: _listKeys[1], mode: 'sent'),
+                    MailListScreen(key: _listKeys[2], mode: 'star'),
+                    MailListScreen(key: _listKeys[3], mode: 'all'),
+                    const MeScreen(),
                   ],
                 ),
                 // 悬浮玻璃 Dock
