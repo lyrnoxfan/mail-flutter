@@ -107,9 +107,29 @@ class MailApi {
     return data is List ? data : [];
   }
 
+  void _verifyReadConfirmation(dynamic data, List<int> requestedIds) {
+    final rawIds = data is Map ? data['updatedEmailIds'] : null;
+    if (rawIds is! List) {
+      throw ApiException(500, '服务器未确认邮件已读状态');
+    }
+    final updatedIds = rawIds.whereType<num>().map((id) => id.toInt()).toSet();
+    if (requestedIds.any((id) => !updatedIds.contains(id))) {
+      throw ApiException(409, '服务器未确认邮件已标记为已读');
+    }
+  }
+
+  /// 只在服务端确认数据库更新成功后返回。
   Future<void> markRead(List<int> emailIds) async {
     if (emailIds.isEmpty) return;
-    await put('/email/read', {'emailIds': emailIds});
+    final data = await put('/email/read', {'emailIds': emailIds});
+    _verifyReadConfirmation(data, emailIds);
+  }
+
+  /// 管理员“全部邮件”可能包含其他用户的邮件，不能使用仅更新本人邮件的接口。
+  Future<void> markAllRead(List<int> emailIds) async {
+    if (emailIds.isEmpty) return;
+    final data = await put('/allEmail/read', {'emailIds': emailIds});
+    _verifyReadConfirmation(data, emailIds);
   }
 
   Future<void> deleteEmails(List<int> emailIds) async {
