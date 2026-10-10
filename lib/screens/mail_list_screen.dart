@@ -260,7 +260,7 @@ class MailListScreenState extends State<MailListScreen>
       MaterialPageRoute(
         builder: (_) => MailDetailScreen(
           mail: m,
-          autoMarkRead: widget.mode != 'all',
+          autoMarkRead: true,
         ),
       ),
     );
