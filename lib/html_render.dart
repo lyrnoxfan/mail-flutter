@@ -9,7 +9,7 @@ font-size:15px;line-height:1.7;color:#1e293b;word-wrap:break-word;margin:0;paddi
 img{max-width:100%!important;height:auto!important;border-radius:8px}
 pre{white-space:pre-wrap;word-wrap:break-word;background:#f1f5f9;border-radius:8px;padding:10px;font-size:13px}
 table{max-width:100%!important;border-collapse:collapse}
-td,th{border:1px solid #e2e8f0;padding:6px 8px;font-size:13px}
+td,th{font-size:13px}
 a{color:#2563eb;word-break:break-all}
 blockquote{margin:8px 0;padding:4px 12px;border-left:3px solid #bfdbfe;color:#475569;background:#f8fafc;border-radius:0 8px 8px 0}
 ''';
@@ -23,10 +23,11 @@ String _escape(String s) => s
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;');
 
+/// 更鲁棒的 HTML 判定：<!DOCTYPE、<?xml、<!--、</div>、<a>、<img> 等都算 HTML
+/// 之前只认 <html|<div|<p 等白名单，导致 <!DOCTYPE 开头的完整邮件被当成纯文本转义显示
 bool _looksLikeHtml(String s) {
-  final t = s.trimLeft().toLowerCase();
-  return t.startsWith('<') &&
-      RegExp(r'^<(html|body|div|p|table|br|span|font|blockquote|h\d)\b').hasMatch(t);
+  final t = s.trimLeft();
+  return RegExp(r'^<[a-zA-Z!/?]').hasMatch(t);
 }
 
 /// 把服务端返回的 content/text 构造成可在手机 WebView 正常渲染的完整 HTML
@@ -42,7 +43,10 @@ String buildEmailHtml(String? content, String? text) {
 
   if (_looksLikeHtml(body)) {
     final lower = body.toLowerCase();
-    if (lower.startsWith('<html')) {
+    // 完整 HTML 文档：以 <html 开头，或先有 <!DOCTYPE / <?xml / <!-- 再接 <html>
+    final head = lower.substring(0, lower.length < 300 ? lower.length : 300);
+    final isFullDoc = RegExp(r'<html[\s>]').hasMatch(head);
+    if (isFullDoc) {
       // 完整 HTML：缺 viewport 时注入，保证手机上字号正常
       if (!lower.contains('viewport')) {
         if (lower.contains('<head')) {

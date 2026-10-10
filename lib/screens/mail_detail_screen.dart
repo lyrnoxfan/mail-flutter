@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import '../api.dart';
@@ -186,6 +187,32 @@ class _MailDetailScreenState extends State<MailDetailScreen> {
               IconButton(
                 icon: const Icon(Icons.delete_outline_rounded),
                 onPressed: _delete,
+              ),
+              PopupMenuButton<String>(
+                icon: const Icon(Icons.more_vert_rounded),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16)),
+                onSelected: (v) {
+                  if (v == 'copy_html') {
+                    Clipboard.setData(ClipboardData(
+                        text: _mail.content ?? _mail.text ?? ''));
+                    _snack('HTML 源码已复制');
+                  }
+                },
+                itemBuilder: (c) => const [
+                  PopupMenuItem(
+                    value: 'copy_html',
+                    child: Row(
+                      children: [
+                        Icon(Icons.code_rounded,
+                            size: 18, color: AppColors.sub),
+                        SizedBox(width: 10),
+                        Text('复制 HTML 源码',
+                            style: TextStyle(fontSize: 14)),
+                      ],
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(width: 4),
             ],
