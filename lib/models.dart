@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 class Account {
   final int accountId;
   final String email;
@@ -88,6 +90,53 @@ class EmailItem {
   String get displayName =>
       name.isNotEmpty ? name : (sendEmail.isNotEmpty ? sendEmail : '未知发件人');
 
+  /// recipient 是服务端存的 JSON 字符串：[{"address":"a@b.com","name":""}]
+  /// 解析失败时原样返回，避免显示成乱码
+  List<({String address, String name})> get recipientList {
+    final raw = (recipient ?? '').trim();
+    if (raw.isEmpty) return const [];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is List) {
+        return decoded.whereType<Map>().map((m) {
+          final addr = '${m['address'] ?? ''}'.trim();
+          final nm = '${m['name'] ?? ''}'.trim();
+          return (address: addr, name: nm);
+        }).where((r) => r.address.isNotEmpty).toList();
+      }
+    } catch (_) {}
+    // 非 JSON 时当作单个地址
+    return [(address: raw, name: '')];
+  }
+
+  /// 友好的收件人显示：a@b.com, c@d.com（有名字时显示名字）
+  String get recipientDisplay {
+    final list = recipientList;
+    if (list.isEmpty) return (toEmail ?? '').trim();
+    return list
+        .map((r) => r.name.isNotEmpty && r.name != r.address ? r.name : r.address)
+        .join(', ');
+  }
+
+  EmailItem copyWith({int? unread, int? isStar}) => EmailItem(
+        emailId: emailId,
+        accountId: accountId,
+        sendEmail: sendEmail,
+        name: name,
+        subject: subject,
+        text: text,
+        content: content,
+        listText: listText,
+        type: type,
+        unread: unread ?? this.unread,
+        isStar: isStar ?? this.isStar,
+        createTime: createTime,
+        code: code,
+        toEmail: toEmail,
+        recipient: recipient,
+        attachments: attachments,
+      );
+
   String get snippet {
     if (listText.isNotEmpty) return listText;
     final t = (text ?? '').replaceAll(RegExp(r'\s+'), ' ').trim();
@@ -135,12 +184,12 @@ String textToHtml(String text) {
   return esc.split('\n').map((l) => l.isEmpty ? '<br>' : '<p>$l</p>').join();
 }
 
-/// createTime "2026-10-09 12:34:56" -> 本地友好显示
+/// createTime 服务端是 UTC（D1 CURRENT_TIMESTAMP），转为本地时区显示
+/// "2026-10-09 12:34:56" -> 本地友好显示
 String friendlyTime(String raw) {
   if (raw.isEmpty) return '';
   try {
-    // 服务端存的是 UTC 附近时间，直接按本地解析展示
-    final dt = DateTime.parse(raw.replaceFirst(' ', 'T'));
+    final dt = DateTime.parse('${raw.replaceFirst(' ', 'T')}Z').toLocal();
     final now = DateTime.now();
     final d = DateTime(dt.year, dt.month, dt.day);
     final today = DateTime(now.year, now.month, now.day);
@@ -155,8 +204,19 @@ String friendlyTime(String raw) {
   }
 }
 
-String friendlySize(int bytes) {
-  if (bytes <= 0) return '0 B';
+/// 详情页用的完整时间：UTC -> 本地 "2026-10-09 20:34"
+String fullTime(String raw) {
+  if (raw.isEmpty) return '';
+  try {
+    final dt = DateTime.parse('${raw.replaceFirst(' ', 'T')}Z').toLocal();
+    String p2(int v) => v.toString().padLeft(2, '0');
+    return '${dt.year}-${p2(dt.month)}-${p2(dt.day)} ${p2(dt.hour)}:${p2(dt.minute)}';
+  } catch (_) {
+    return raw;
+  }
+}
+
+String friendlySize(int bytes) {  if (bytes <= 0) return '0 B';
   if (bytes < 1024) return '$bytes B';
   if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
   return '${(bytes / 1024 / 1024).toStringAsFixed(1)} MB';

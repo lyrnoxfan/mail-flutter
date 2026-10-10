@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../api.dart';
 import '../models.dart';
 import '../session.dart';
+import '../ui/theme.dart';
 import 'mail_detail_screen.dart';
 
 /// 邮件列表（收件箱 / 发件箱 / 星标 / 全部 共用）
@@ -56,6 +57,8 @@ class _MailListScreenState extends State<MailListScreen>
   }
 
   Future<void> _refresh() async {
+    // 必须重置 _loading，否则刷新期间 _loadMore 会直接 return 导致列表不再加载
+    _loading = false;
     setState(() {
       _items.clear();
       _cursor = 0;
@@ -128,46 +131,26 @@ class _MailListScreenState extends State<MailListScreen>
     }
   }
 
+  void _replaceItem(EmailItem m) {
+    final i = _items.indexWhere((e) => e.emailId == m.emailId);
+    if (i >= 0 && mounted) setState(() => _items[i] = m);
+  }
+
   Future<void> _toggleStar(EmailItem m) async {
+    final nowStar = m.isStar != 1;
+    _replaceItem(m.copyWith(isStar: nowStar ? 1 : 0)); // 乐观更新
     try {
-      if (m.isStar == 1) {
-        await api.starCancel(m.emailId);
-      } else {
+      if (nowStar) {
         await api.starAdd(m.emailId);
+      } else {
+        await api.starCancel(m.emailId);
       }
-      final i = _items.indexWhere((e) => e.emailId == m.emailId);
-      if (i >= 0 && mounted) {
-        final old = _items[i];
-        setState(() {
-          _items[i] = EmailItem.fromJson({
-            'emailId': old.emailId,
-            'accountId': old.accountId,
-            'sendEmail': old.sendEmail,
-            'name': old.name,
-            'subject': old.subject,
-            'text': old.text,
-            'content': old.content,
-            'listText': old.listText,
-            'type': old.type,
-            'unread': old.unread,
-            'isStar': old.isStar == 1 ? 0 : 1,
-            'createTime': old.createTime,
-            'code': old.code,
-            'toEmail': old.toEmail,
-            'recipient': old.recipient,
-            'attList': old.attachments
-                .map((a) => {
-                      'attId': a.attId,
-                      'key': a.key,
-                      'filename': a.filename,
-                      'mimeType': a.mimeType,
-                      'size': a.size,
-                    })
-                .toList(),
-          });
-        });
+      if (widget.mode == 'star' && !nowStar && mounted) {
+        // 星标页取消星标后直接移除
+        setState(() => _items.removeWhere((e) => e.emailId == m.emailId));
       }
     } catch (e) {
+      _replaceItem(m); // 失败回滚
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(content: Text(e is ApiException ? e.message : '操作失败')));
@@ -179,11 +162,15 @@ class _MailListScreenState extends State<MailListScreen>
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: const Text('删除邮件'),
         content: const Text('确定删除这封邮件吗？'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('取消')),
-          TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('删除')),
+          TextButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('删除', style: TextStyle(color: Colors.red)),
+          ),
         ],
       ),
     );
@@ -199,13 +186,24 @@ class _MailListScreenState extends State<MailListScreen>
     }
   }
 
+  /// 打开详情；详情页返回最新的 EmailItem（null 表示已删除），原地更新列表
+  /// autoMarkRead：全部邮件页看的是别人的邮件，不自动标已读
   Future<void> _open(EmailItem m) async {
-    final changed = await Navigator.push<bool>(
+    final result = await Navigator.push<EmailItem?>(
       context,
-      MaterialPageRoute(builder: (_) => MailDetailScreen(mail: m)),
+      MaterialPageRoute(
+        builder: (_) => MailDetailScreen(
+          mail: m,
+          autoMarkRead: widget.mode != 'all',
+        ),
+      ),
     );
-    // 详情页可能标已读/删除/标星，回来刷新状态
-    if (changed == true && mounted) _refresh();
+    if (!mounted) return;
+    if (result == null) {
+      setState(() => _items.removeWhere((e) => e.emailId == m.emailId));
+    } else {
+      _replaceItem(result);
+    }
   }
 
   @override
@@ -213,13 +211,19 @@ class _MailListScreenState extends State<MailListScreen>
     super.build(context);
     if (_error != null && _items.isEmpty) {
       return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(_error!, style: const TextStyle(color: Colors.grey)),
-            const SizedBox(height: 12),
-            OutlinedButton(onPressed: _refresh, child: const Text('重试')),
-          ],
+        child: GlassCard(
+          margin: const EdgeInsets.symmetric(horizontal: 32),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.cloud_off_outlined,
+                  size: 44, color: AppColors.faint),
+              const SizedBox(height: 12),
+              Text(_error!, style: const TextStyle(color: AppColors.sub)),
+              const SizedBox(height: 12),
+              GradientButton(label: '重试', onPressed: _refresh),
+            ],
+          ),
         ),
       );
     }
@@ -229,18 +233,30 @@ class _MailListScreenState extends State<MailListScreen>
     if (_items.isEmpty) {
       return RefreshIndicator(
         onRefresh: _refresh,
+        color: AppColors.blue,
         child: ListView(
           children: const [
-            SizedBox(height: 120),
-            Center(child: Text('暂无邮件', style: TextStyle(color: Colors.grey))),
+            SizedBox(height: 140),
+            Center(
+              child: Column(
+                children: [
+                  Icon(Icons.mark_email_read_outlined,
+                      size: 56, color: AppColors.faint),
+                  SizedBox(height: 12),
+                  Text('暂无邮件', style: TextStyle(color: AppColors.faint)),
+                ],
+              ),
+            ),
           ],
         ),
       );
     }
     return RefreshIndicator(
       onRefresh: _refresh,
+      color: AppColors.blue,
       child: ListView.builder(
         controller: _scroll,
+        padding: const EdgeInsets.fromLTRB(12, 4, 12, 90),
         itemCount: _items.length + 1,
         itemBuilder: (c, i) {
           if (i == _items.length) {
@@ -249,16 +265,20 @@ class _MailListScreenState extends State<MailListScreen>
                 padding: EdgeInsets.all(16),
                 child: Center(
                     child: Text('— 到底了 —',
-                        style: TextStyle(color: Colors.grey, fontSize: 12))),
+                        style: TextStyle(color: AppColors.faint, fontSize: 12))),
               );
             }
             return const Padding(
               padding: EdgeInsets.all(16),
-              child: Center(child: CircularProgressIndicator()),
+              child: Center(
+                  child: SizedBox(
+                      width: 24,
+                      height: 24,
+                      child: CircularProgressIndicator(strokeWidth: 2))),
             );
           }
           final m = _items[i];
-          return _MailTile(
+          return _MailCard(
             mail: m,
             onTap: () => _open(m),
             onStar: () => _toggleStar(m),
@@ -270,13 +290,13 @@ class _MailListScreenState extends State<MailListScreen>
   }
 }
 
-class _MailTile extends StatelessWidget {
+class _MailCard extends StatelessWidget {
   final EmailItem mail;
   final VoidCallback onTap;
   final VoidCallback onStar;
   final VoidCallback onDelete;
 
-  const _MailTile({
+  const _MailCard({
     required this.mail,
     required this.onTap,
     required this.onStar,
@@ -285,78 +305,138 @@ class _MailTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final initial = mail.displayName.isNotEmpty
-        ? mail.displayName.characters.first.toUpperCase()
-        : '?';
-    return Dismissible(
-      key: ValueKey(mail.emailId),
-      direction: DismissDirection.endToStart,
-      background: Container(
-        color: Colors.red.shade400,
-        alignment: Alignment.centerRight,
-        padding: const EdgeInsets.only(right: 20),
-        child: const Icon(Icons.delete_outline, color: Colors.white),
-      ),
-      confirmDismiss: (_) async {
-        onDelete();
-        return false;
-      },
-      child: ListTile(
-        onTap: onTap,
-        leading: CircleAvatar(
-          backgroundColor: mail.isUnread ? Colors.blue.shade600 : Colors.grey.shade400,
-          child: Text(initial,
-              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-        ),
-        title: Row(
-          children: [
-            Expanded(
-              child: Text(
-                mail.type == 1
-                    ? '发给 ${mail.toEmail ?? ''}'
-                    : mail.displayName,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                    fontWeight: mail.isUnread ? FontWeight.bold : FontWeight.normal),
-              ),
+    final unread = mail.isUnread;
+    final peers = mail.type == 1
+        ? mail.recipientDisplay
+        : mail.displayName;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Dismissible(
+        key: ValueKey(mail.emailId),
+        direction: DismissDirection.endToStart,
+        background: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
+            gradient: const LinearGradient(
+              colors: [Color(0xFFF87171), Color(0xFFEF4444)],
             ),
-            Text(friendlyTime(mail.createTime),
-                style: TextStyle(
-                    fontSize: 11,
-                    color: mail.isUnread ? Colors.blue.shade700 : Colors.grey)),
-          ],
-        ),
-        subtitle: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              mail.subject,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                  fontWeight: mail.isUnread ? FontWeight.w600 : FontWeight.normal,
-                  color: Colors.black87),
-            ),
-            if (mail.snippet.isNotEmpty)
-              Text(mail.snippet,
-                  maxLines: 1, overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 12)),
-            if (mail.attachments.isNotEmpty)
-              const Row(
-                children: [
-                  Icon(Icons.attach_file, size: 12, color: Colors.grey),
-                  Text('附件', style: TextStyle(fontSize: 11, color: Colors.grey)),
-                ],
-              ),
-          ],
-        ),
-        trailing: IconButton(
-          icon: Icon(
-            mail.isStar == 1 ? Icons.star : Icons.star_border,
-            color: mail.isStar == 1 ? Colors.amber.shade700 : Colors.grey,
           ),
-          onPressed: onStar,
+          alignment: Alignment.centerRight,
+          padding: const EdgeInsets.only(right: 22),
+          child: const Icon(Icons.delete_outline_rounded,
+              color: Colors.white, size: 26),
+        ),
+        confirmDismiss: (_) async {
+          onDelete();
+          return false;
+        },
+        child: GlassCard(
+          onTap: onTap,
+          opacity: unread ? 0.85 : 0.6,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              GradientAvatar(
+                  name: mail.type == 1 ? peers : mail.displayName, radius: 24),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        if (unread) ...[
+                          const UnreadDot(),
+                          const SizedBox(width: 6),
+                        ],
+                        Expanded(
+                          child: Text(
+                            mail.type == 1
+                                ? (peers.isNotEmpty ? '发给 $peers' : '发件箱')
+                                : peers,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: unread
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
+                              color: AppColors.ink,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          friendlyTime(mail.createTime),
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: unread ? AppColors.blue : AppColors.faint,
+                            fontWeight:
+                                unread ? FontWeight.w600 : FontWeight.normal,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      mail.subject,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight:
+                            unread ? FontWeight.w600 : FontWeight.normal,
+                        color: unread
+                            ? AppColors.ink
+                            : AppColors.ink.withValues(alpha: 0.75),
+                      ),
+                    ),
+                    if (mail.snippet.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        mail.snippet,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            fontSize: 12.5, color: AppColors.sub),
+                      ),
+                    ],
+                    if (mail.attachments.isNotEmpty)
+                      const Padding(
+                        padding: EdgeInsets.only(top: 4),
+                        child: Row(
+                          children: [
+                            Icon(Icons.attach_file_rounded,
+                                size: 13, color: AppColors.faint),
+                            SizedBox(width: 2),
+                            Text('附件',
+                                style: TextStyle(
+                                    fontSize: 11, color: AppColors.faint)),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              InkWell(
+                onTap: onStar,
+                borderRadius: BorderRadius.circular(20),
+                child: Padding(
+                  padding: const EdgeInsets.all(4),
+                  child: Icon(
+                    mail.isStar == 1
+                        ? Icons.star_rounded
+                        : Icons.star_outline_rounded,
+                    color: mail.isStar == 1
+                        ? const Color(0xFFFBBF24)
+                        : AppColors.faint,
+                    size: 24,
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

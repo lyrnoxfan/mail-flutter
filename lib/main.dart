@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'session.dart';
+import 'ui/theme.dart';
 import 'screens/home_screen.dart';
 import 'screens/login_screen.dart';
 
@@ -26,16 +27,16 @@ class _MailAppState extends State<MailApp> {
     return MaterialApp(
       title: 'Cloud Mail',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.blue),
-        useMaterial3: true,
-      ),
+      theme: buildTheme(),
       home: AnimatedBuilder(
         animation: session,
         builder: (c, _) {
           if (!session.ready) {
-            return const Scaffold(
-              body: Center(child: CircularProgressIndicator()),
+            return const PageBackground(
+              child: Scaffold(
+                backgroundColor: Colors.transparent,
+                body: Center(child: CircularProgressIndicator()),
+              ),
             );
           }
           return session.loggedIn

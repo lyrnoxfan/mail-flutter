@@ -143,6 +143,7 @@ class MailApi {
       'emailId': '$emailId',
       'size': '$size',
       'type': '$type',
+      'full': '1',
     });
     return Map<String, dynamic>.from(data);
   }
