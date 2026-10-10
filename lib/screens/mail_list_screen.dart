@@ -261,6 +261,7 @@ class MailListScreenState extends State<MailListScreen>
         builder: (_) => MailDetailScreen(
           mail: m,
           autoMarkRead: true,
+          allEmailMode: widget.mode == 'all',
         ),
       ),
     );
