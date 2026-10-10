@@ -15,7 +15,6 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   int _tab = 0;
-  DateTime? _pausedAt;
   late final AppLifecycleListener _lifecycle;
 
   late final List<GlobalKey<MailListScreenState>> _listKeys = List.generate(
@@ -35,15 +34,10 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
-    // 回到前台且离开超过 60 秒时刷新当前 tab（同步网页端等其他客户端的状态变更）
+    // 每次回到前台都从服务端刷新，及时同步网站或其他客户端修改的已读状态。
     _lifecycle = AppLifecycleListener(
-      onPause: () => _pausedAt = DateTime.now(),
       onResume: () {
-        final paused = _pausedAt;
-        _pausedAt = null;
-        if (paused != null &&
-            DateTime.now().difference(paused).inSeconds > 60 &&
-            _tab < 4) {
+        if (_tab < 4) {
           _listKeys[_tab].currentState?.refresh();
         }
       },
