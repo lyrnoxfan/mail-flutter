@@ -34,6 +34,7 @@ class _MailDetailScreenState extends State<MailDetailScreen> {
   late EmailItem _mail;
   late final WebViewController _web;
   bool _webReady = false;
+  bool _markingRead = false;
   double _webHeight = 220;
 
   @override
