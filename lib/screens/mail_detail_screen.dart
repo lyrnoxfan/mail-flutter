@@ -63,18 +63,33 @@ class _MailDetailScreenState extends State<MailDetailScreen> {
         baseUrl: 'https://mail.lyrnox.com/',
       );
 
-    // 乐观标已读：先在本地置为已读，后台请求失败再回滚并提示
-    // （网页端也是这个策略，避免"已读仍显示未读"）
+    // 不做前端假已读：等待服务端确认数据库更新成功，再同步界面和其他列表。
     if (widget.autoMarkRead && _mail.isUnread && _mail.type == 0) {
-      _mail = _mail.copyWith(unread: 1);
-      mailStore.markRead(_mail.emailId); // 同步所有 tab
-      api.markRead([_mail.emailId]).catchError((e) {
-        if (mounted) {
-          setState(() => _mail = _mail.copyWith(unread: 0));
-          mailStore.markUnread(_mail.emailId);
-          _snack(e is ApiException ? '标记已读失败：${e.message}' : '标记已读失败');
-        }
-      });
+      unawaited(_markRead());
+    }
+  }
+
+  Future<void> _markRead() async {
+    if (_markingRead || !_mail.isUnread || _mail.type != 0) return;
+    _markingRead = true;
+    final emailId = _mail.emailId;
+    try {
+      if (widget.allEmailMode) {
+        await api.markAllRead([emailId]);
+      } else {
+        await api.markRead([emailId]);
+      }
+      // 后端已确认更新成功后，才改变本地状态。
+      mailStore.markRead(emailId);
+      if (mounted) {
+        setState(() => _mail = _mail.copyWith(unread: 1));
+      }
+    } catch (e) {
+      if (mounted) {
+        _snack(e is ApiException ? '标记已读失败：${e.message}' : '标记已读失败');
+      }
+    } finally {
+      _markingRead = false;
     }
   }
 
