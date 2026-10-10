@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import '../session.dart';
 import '../ui/theme.dart';
 
@@ -195,10 +196,14 @@ class MeScreen extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 24),
-          const Center(
-            child: Text(
-              'Cloud Mail v1.1.0',
-              style: TextStyle(color: AppColors.faint, fontSize: 12),
+          Center(
+            child: FutureBuilder<PackageInfo>(
+              future: PackageInfo.fromPlatform(),
+              builder: (c, s) => Text(
+                'Cloud Mail v${s.data?.version ?? ''}',
+                style: const TextStyle(
+                    color: AppColors.faint, fontSize: 12),
+              ),
             ),
           ),
         ],
