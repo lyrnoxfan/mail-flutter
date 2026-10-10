@@ -13,13 +13,17 @@ import '../ui/theme.dart';
 class MailDetailScreen extends StatefulWidget {
   final EmailItem mail;
 
-  /// 是否在打开时自动标已读（全部邮件页看的是别人的邮件，不自动标）
+  /// 是否在打开时自动标已读。
   final bool autoMarkRead;
+
+  /// 管理员全部邮件列表使用跨用户的管理接口，其余列表仅更新当前用户的邮件。
+  final bool allEmailMode;
 
   const MailDetailScreen({
     super.key,
     required this.mail,
     this.autoMarkRead = true,
+    this.allEmailMode = false,
   });
 
   @override
