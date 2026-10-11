@@ -17,11 +17,18 @@ class _ComposeScreenState extends State<ComposeScreen> {
   final _body = TextEditingController();
   Account? _from;
   bool _busy = false;
+  bool _hasSelfSmtp = false;
+  String _sendChannel = 'default'; // 'default' | 'self'
 
   @override
   void initState() {
     super.initState();
     _from = session.currentAccount;
+    api.websiteConfig().then((cfg) {
+      if (mounted && cfg['hasSelfSmtp'] == true) {
+        setState(() => _hasSelfSmtp = true);
+      }
+    }).catchError((_) {});
   }
 
   @override
@@ -56,6 +63,7 @@ class _ComposeScreenState extends State<ComposeScreen> {
             _subject.text.trim().isEmpty ? '(无主题)' : _subject.text.trim(),
         contentHtml: textToHtml(text),
         text: text,
+        sendChannel: _hasSelfSmtp ? _sendChannel : null,
       );
       if (mounted) {
         _snack('发送成功');
@@ -163,6 +171,37 @@ class _ComposeScreenState extends State<ComposeScreen> {
               ),
             ),
             const SizedBox(height: 10),
+            if (_hasSelfSmtp) ...[
+              GlassCard(
+                padding: const EdgeInsets.symmetric(
+                    horizontal: 14, vertical: 10),
+                child: Row(
+                  children: [
+                    const Icon(Icons.route_rounded,
+                        size: 18, color: AppColors.blue),
+                    const SizedBox(width: 10),
+                    const Text('发件通道',
+                        style:
+                            TextStyle(color: AppColors.sub, fontSize: 14)),
+                    const Spacer(),
+                    _ChannelChip(
+                      label: '默认',
+                      selected: _sendChannel == 'default',
+                      onTap: () =>
+                          setState(() => _sendChannel = 'default'),
+                    ),
+                    const SizedBox(width: 8),
+                    _ChannelChip(
+                      label: '自建',
+                      selected: _sendChannel == 'self',
+                      onTap: () =>
+                          setState(() => _sendChannel = 'self'),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
+            ],
             GlassCard(
               padding:
                   const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
@@ -211,6 +250,46 @@ class _ComposeScreenState extends State<ComposeScreen> {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 发件通道小胶囊
+class _ChannelChip extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  const _ChannelChip(
+      {required this.label, required this.selected, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding:
+            const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+        decoration: BoxDecoration(
+          gradient: selected
+              ? const LinearGradient(colors: AppColors.brandGradient)
+              : null,
+          color: selected ? null : Colors.white.withValues(alpha: 0.5),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: selected
+                ? Colors.transparent
+                : AppColors.blue.withValues(alpha: 0.25),
+          ),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            color: selected ? Colors.white : AppColors.blue,
+          ),
         ),
       ),
     );

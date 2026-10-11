@@ -147,6 +147,7 @@ class MailApi {
     required String subject,
     required String contentHtml,
     required String text,
+    String? sendChannel, // 'self' 走自建 SMTP 通道，不传走默认通道
   }) async {
     await post('/email/send', {
       'accountId': accountId,
@@ -154,7 +155,14 @@ class MailApi {
       'subject': subject,
       'content': contentHtml,
       'text': text,
+      if (sendChannel != null) 'sendChannel': sendChannel,
     });
+  }
+
+  /// 网站配置（含 hasSelfSmtp：是否配置了自建发件通道）
+  Future<Map<String, dynamic>> websiteConfig() async {
+    final data = await get('/setting/websiteConfig');
+    return data is Map<String, dynamic> ? data : {};
   }
 
   /// 全部邮件（需管理员权限）
