@@ -253,7 +253,6 @@ class MailListScreenState extends State<MailListScreen>
   }
 
   /// 打开详情；详情页返回最新的 EmailItem（null 表示已删除），原地更新列表
-  /// autoMarkRead：全部邮件页看的是别人的邮件，不自动标已读
   Future<void> _open(EmailItem m) async {
     final result = await Navigator.push<EmailItem?>(
       context,
@@ -372,7 +371,8 @@ class _MailCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final unread = mail.isUnread;
+    // 已读状态只对收件有意义，发件箱不显示未读点
+    final unread = mail.type == 0 && mail.isUnread;
     final peers = mail.type == 1
         ? mail.recipientDisplay
         : mail.displayName;
