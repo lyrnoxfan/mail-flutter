@@ -38,10 +38,12 @@ class MeScreen extends StatelessWidget {
                   ),
                   alignment: Alignment.center,
                   child: Text(
-                    (session.userEmail ?? '?')
-                        .characters
-                        .first
-                        .toUpperCase(),
+                    (session.userEmail ?? '').isEmpty
+                        ? '?'
+                        : (session.userEmail ?? '')
+                            .characters
+                            .first
+                            .toUpperCase(),
                     style: const TextStyle(
                       color: Colors.white,
                       fontSize: 28,

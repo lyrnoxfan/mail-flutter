@@ -27,22 +27,28 @@ class Session extends ChangeNotifier {
   }
 
   Future<void> init() async {
-    final token = await _secure.read(key: _kToken);
-    userEmail = await _secure.read(key: _kEmail);
-    final prefs = await SharedPreferences.getInstance();
-    final aid = prefs.getInt(_kAccountId);
-    if (token != null && token.isNotEmpty) {
-      api.token = token;
-      currentAccountId = aid;
-      try {
-        await refreshAll();
-      } catch (_) {
-        // token 失效则登出
-        await logout(silent: true);
+    try {
+      final token = await _secure.read(key: _kToken);
+      userEmail = await _secure.read(key: _kEmail);
+      final prefs = await SharedPreferences.getInstance();
+      final aid = prefs.getInt(_kAccountId);
+      if (token != null && token.isNotEmpty) {
+        api.token = token;
+        currentAccountId = aid;
+        try {
+          await refreshAll();
+        } catch (_) {
+          // token 失效则登出
+          await logout(silent: true);
+        }
       }
+    } catch (_) {
+      // 安全存储或偏好读取异常时退回未登录状态，
+      // 否则 ready 永远为 false，App 会永久卡在启动加载页。
+    } finally {
+      ready = true;
+      notifyListeners();
     }
-    ready = true;
-    notifyListeners();
   }
 
   Future<void> login(String email, String password) async {
